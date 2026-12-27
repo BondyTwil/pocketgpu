@@ -8,7 +8,7 @@ export PATH="/d/tools/zig-x86_64-windows-0.17.0:$PATH"
 cd "$(dirname "$0")"
 OUT=${1:-/d/iphone-rpc/vkbuild}
 shift || true
-WHAT=${*:-icd server tools tests}
+WHAT=${*:-icd server tools}
 VKH=-I/d/iphone-rpc/third_party/Vulkan-Headers/include
 VKLIB=/c/Windows/System32/vulkan-1.dll
 CC="zig cc -target x86_64-windows-gnu -O2 -g"
