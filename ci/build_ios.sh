@@ -12,7 +12,12 @@ if [ ! -d MoltenVK ]; then
 fi
 ls -la MoltenVK/MoltenVK/static/MoltenVK.xcframework/ios-arm64
 
-command -v xcodegen > /dev/null || brew install xcodegen
+if ! command -v xcodegen > /dev/null; then
+    curl -sSL -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.45.4/xcodegen.zip
+    unzip -qo xcodegen.zip -d xcodegen_bin
+    export PATH="$PWD/xcodegen_bin/xcodegen/bin:$PATH"
+fi
+xcodegen --version
 xcodegen generate
 
 set -o pipefail
