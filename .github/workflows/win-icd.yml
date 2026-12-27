@@ -1,0 +1,69 @@
+name: build-win-icd
+on:
+  push:
+    branches: [master]
+    paths:
+      - "vk/**"
+      - "win/**"
+      - ".github/workflows/win-icd.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.1
+
+      - name: Fetch Vulkan-Headers
+        shell: bash
+        run: |
+          git clone --depth 1 --branch v1.4.304 https://github.com/KhronosGroup/Vulkan-Headers.git Vulkan-Headers
+
+      - name: Build x64 & x86 Vulkan ICD and tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$PWD/vkbuild"
+          mkdir -p "$OUT" "$OUT/x86"
+          VKH="-I$PWD/Vulkan-Headers/include"
+          VKLIB="/c/Windows/System32/vulkan-1.dll"
+          CC="zig cc -target x86_64-windows-gnu -O2"
+          CC32="zig cc -target x86-windows-gnu -O2"
+
+          # 64-bit Vulkan ICD
+          $CC -Wall -Wextra -Wno-unused-parameter -shared $VKH vk/icd/icd.c -o "$OUT/iphone_icd.dll" \
+            -lws2_32 -lgdi32 -luser32 -ldbghelp -lole32 -loleaut32 -lwindowscodecs -luuid -lwinmm
+          cp -f vk/icd/iphone_icd.json "$OUT/iphone_icd.json"
+
+          # 32-bit Vulkan ICD (for 32-bit games like osu!stable, DX9/10/11)
+          $CC32 -Wall -Wextra -Wno-unused-parameter -shared $VKH vk/icd/icd.c vk/icd/icd32.def -o "$OUT/x86/iphone_icd.dll" \
+            -lws2_32 -lgdi32 -luser32 -ldbghelp -lole32 -loleaut32 -lwindowscodecs -luuid -lwinmm
+          cp -f vk/icd/iphone_icd.json "$OUT/x86/iphone_icd.json"
+
+          # Tools
+          $CC -Wall vk/tools/stackdump.c -o "$OUT/stackdump.exe" -ldbghelp
+          if [ -f "$VKLIB" ]; then
+            $CC -Wall $VKH vk/tools/vklist.c -o "$OUT/vklist.exe" "$VKLIB"
+          fi
+          $CC -Wall -municode win/subwin.c -o "$OUT/subwin.exe" -luser32
+          $CC -Wall -shared win/subwin_hook.c -o "$OUT/subwin_hook.dll" -luser32
+          $CC32 -Wall -municode win/subwin.c -o "$OUT/x86/subwin.exe" -luser32
+          $CC32 -Wall -shared win/subwin_hook.c -o "$OUT/x86/subwin_hook.dll" -luser32
+
+          rm -f "$OUT"/*.lib "$OUT"/x86/*.lib "$OUT"/*.pdb "$OUT"/x86/*.pdb
+          ls -la "$OUT" "$OUT/x86"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pocketgpu-win-icd
+          path: vkbuild
+          retention-days: 14
