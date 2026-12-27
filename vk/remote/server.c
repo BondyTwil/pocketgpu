@@ -52,7 +52,9 @@
 // iPhone では受け手の糸を速いコアに置いてもらう。既定の糸は省電力のコアに回されることがあり、同じ Heaven が毎秒 58 と 32 に分かれた
 static void qos_hi(void) {
 #ifdef __APPLE__
-    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    // Use USER_INITIATED (not USER_INTERACTIVE) so worker threads still run on P-cores
+    // without ever starving iPadOS touch input or SpringBoard UI.
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
 #endif
 }
 #ifdef __ANDROID__
@@ -713,7 +715,9 @@ static void detect_caps(const VkExtensionProperties *ep, uint32_t ne, uint32_t a
     caps |= VR_CAP_JPEG | VR_CAP_JPEG_PIPE; // 窓に出すコマを JPEG に縮められる（iPhone は ImageIO、PC の代役は WIC）
 #endif
     if (g_upscale) caps |= VR_CAP_UPSCALE; // 縮める前に MetalFX で広げられる（アプリが関数を登録したとき）
-    if (vid_probe()) caps |= VR_CAP_H264 | VR_CAP_H264_LATE; // 窓に出すコマを H.264 に縮められる（iPhone は VideoToolbox、PC の代役は Media Foundation）・遅らせて写せる
+#ifndef __APPLE__
+    if (vid_probe()) caps |= VR_CAP_H264 | VR_CAP_H264_LATE; // 窓に出すコマを H.264 に縮められる（PC の代役は Media Foundation）
+#endif
     if (rec_available()) caps |= VR_CAP_RECORD; // 窓に出すコマと PC の音を高画質で録画できる（iPhone はアプリが登録した AVAssetWriter、PC の代役は Sink Writer）
     // buffer device address（GPU の中のバッファのアドレス）
     if (fbda.bufferDeviceAddress && (v12 || e_bda)) {

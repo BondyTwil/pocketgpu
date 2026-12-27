@@ -171,13 +171,14 @@ struct ContentView: View {
     @State private var interfaces = listEthernetAndLANAddresses()
     @AppStorage("port") private var port = "50060"
     @AppStorage("autoStart") private var autoStart = true
-    @AppStorage("keepAlive") private var keepAlive = true
+    @AppStorage("keepAlive") private var keepAlive = false
     @AppStorage("showFrames") private var showFrames = false
     @AppStorage("fullLandscape") private var fullLandscape = true
     @AppStorage("lang") private var lang = AppLang.en.rawValue
 
     @State private var vkStarted = false
     @State private var vkFailed = false
+    @State private var thermalPaused = false
     @State private var log = ""
     @State private var availMB = 0
     @State private var copied = false
@@ -211,7 +212,11 @@ struct ContentView: View {
             if autoStart { startReceiver() }
         }
         .onChange(of: scenePhase) { _, phase in
-            vkr_set_paused(phase == .active ? 0 : phase == .inactive ? 1 : 2)
+            if thermalPaused {
+                vkr_set_paused(2)
+            } else {
+                vkr_set_paused(phase == .active ? 0 : phase == .inactive ? 1 : 2)
+            }
             if phase == .background { GPUBackgroundGrace.shared.enteredBackground() }
             if phase == .active { GPUBackgroundGrace.shared.finish() }
         }
@@ -222,10 +227,10 @@ struct ContentView: View {
             if vkStarted { on ? Keeper.shared.start() : Keeper.shared.stop() }
         }
         .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification).receive(on: RunLoop.main)) { _ in
-            vkr_set_thermal(Int32(ProcessInfo.processInfo.thermalState.rawValue))
+            handleThermalState(ProcessInfo.processInfo.thermalState)
         }
         .onReceive(tick) { _ in
-            vkr_set_thermal(Int32(ProcessInfo.processInfo.thermalState.rawValue))
+            handleThermalState(ProcessInfo.processInfo.thermalState)
             vkr_set_guided(UIAccessibility.isGuidedAccessEnabled ? 1 : 0)
             interfaces = listEthernetAndLANAddresses()
             status.tick()
@@ -268,6 +273,11 @@ struct ContentView: View {
                 }
 
                 Section(L("状態", "Status")) {
+                    if thermalPaused {
+                        Text("Thermal protection active: GPU paused until iPad cools down.")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.red)
+                    }
                     LabeledContent("PC", value: status.connected ? "Connected" : "Waiting")
                     LabeledContent("Frame rate", value: String(format: "%.1f fps", status.fps))
                     LabeledContent("Temperature") {
@@ -354,7 +364,22 @@ struct ContentView: View {
             DispatchQueue.main.async { vkFailed = true }
         }
         serverThread.stackSize = 8 << 20
-        serverThread.qualityOfService = .userInteractive
+        serverThread.qualityOfService = .userInitiated
         serverThread.start()
+    }
+
+    private func handleThermalState(_ state: ProcessInfo.ThermalState) {
+        vkr_set_thermal(Int32(state.rawValue))
+        if state == .critical && !thermalPaused {
+            thermalPaused = true
+            vkr_set_paused(2)
+            vkr_note("Thermal Guard: critical temperature reached, pausing GPU work")
+        } else if thermalPaused && (state == .nominal || state == .fair) {
+            thermalPaused = false
+            if scenePhase == .active {
+                vkr_set_paused(0)
+                vkr_note("Thermal Guard: cooled down, resuming GPU work")
+            }
+        }
     }
 }
