@@ -1,6 +1,7 @@
 import AVFoundation
 import SwiftUI
 import UIKit
+import os
 
 @main
 struct RpcServerApp: App {
